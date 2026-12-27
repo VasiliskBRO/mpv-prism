@@ -61,27 +61,37 @@ function Connect-Discord {
     return $false
 }
 
-while ($true) {
-    if (-not (Get-Process -Id $MpvPid -ErrorAction SilentlyContinue)) { break }
-    $want = $null
-    if (Test-Path -LiteralPath $State) {
-        try { $want = [IO.File]::ReadAllText($State, $utf8).Trim() } catch { $want = $null }
-    }
-    if ($null -ne $want -and $want -ne $last) {
-        if (-not $script:pipe -and $want -ne "" -and (Get-Date) -ge $retry) {
-            if (-not (Connect-Discord)) { $retry = (Get-Date).AddSeconds(20) }
-        }
-        if ($script:pipe) {
-            $activity = if ($want -eq "") { "null" } else { $want }
-            try {
-                $null = Send-Frame 1 ('{"cmd":"SET_ACTIVITY","nonce":"' + [guid]::NewGuid() + '","args":{"pid":' + $MpvPid + ',"activity":' + $activity + '}}')
-                $last = $want
-            } catch { Close-Pipe }
-        } elseif ($want -eq "") {
-            $last = $want
-        }
-    }
-    Start-Sleep -Milliseconds 1000
+# Keep a handle to this mpv instance instead of scanning processes every second.
+try {
+    $player = [Diagnostics.Process]::GetProcessById($MpvPid)
+} catch [ArgumentException] {
+    Remove-Item -LiteralPath $State -ErrorAction SilentlyContinue
+    return
 }
-Close-Pipe
-Remove-Item -LiteralPath $State -ErrorAction SilentlyContinue
+try {
+    while (-not $player.HasExited) {
+        $want = $null
+        if ([IO.File]::Exists($State)) {
+            try { $want = [IO.File]::ReadAllText($State, $utf8).Trim() } catch { $want = $null }
+        }
+        if ($null -ne $want -and $want -ne $last) {
+            if (-not $script:pipe -and $want -ne "" -and (Get-Date) -ge $retry) {
+                if (-not (Connect-Discord)) { $retry = (Get-Date).AddSeconds(20) }
+            }
+            if ($script:pipe) {
+                $activity = if ($want -eq "") { "null" } else { $want }
+                try {
+                    $null = Send-Frame 1 ('{"cmd":"SET_ACTIVITY","nonce":"' + [guid]::NewGuid() + '","args":{"pid":' + $MpvPid + ',"activity":' + $activity + '}}')
+                    $last = $want
+                } catch { Close-Pipe }
+            } elseif ($want -eq "") {
+                $last = $want
+            }
+        }
+        if ($player.WaitForExit(1000)) { break }
+    }
+} finally {
+    $player.Dispose()
+    Close-Pipe
+    Remove-Item -LiteralPath $State -ErrorAction SilentlyContinue
+}
