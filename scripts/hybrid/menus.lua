@@ -220,6 +220,36 @@ end
 local browser
 local secondary_subs
 
+local function anime_source()
+    local ref = mp.get_property("referrer", ""):lower()
+    local host = ref:match("^https?://([^/]+)") or ""
+    local path = mp.get_property("path", "")
+    if host:match("^kodik[%w]*%.") or host:match("%.kodik[%w]*%.") then
+        if path:find(".mp4:hls:manifest.m3u8", 1, true) then return "Kodik" end
+    end
+    if #prop("user-data/animelib-versions", {}) > 0 then return "AnimeLib" end
+    if (host == "animelib.org" or host:match("%.animelib%.org$")) and
+        path:find("/uploads/converted_videos/anime/", 1, true) then return "AnimeLib" end
+end
+
+local function version_list(versions, index, title)
+    local items = {}
+    for _, v in ipairs(versions) do
+        items[#items + 1] = {
+            title = v.title, hint = v.needs_tab and "Нужна вкладка" or v.kind, active = v.active,
+            action = function ()
+                if index then mp.commandv("script-message-to","kodik","episode",tostring(index),v.key)
+                else mp.commandv("script-message-to", "animelib", "animelib-select", v.key) end
+            end,
+        }
+    end
+    return {title = title, items = items}
+end
+
+local function episode_versions()
+    return version_list(prop("user-data/animelib-versions", {}),prop("user-data/kodik-position"),"Версия серии")
+end
+
 local function tracks(kind, title, property)
     return function ()
         local items = {}
@@ -697,6 +727,90 @@ local function context()
     return c
 end
 
+local function anime_menu()
+    local c, items = context(), {}
+    local queue = prop("user-data/anime-queue", {})
+    local kodik = prop("user-data/kodik-position")
+    local pos = kodik or prop("playlist-pos", -1)
+    local seasons, seen, current = {}, {}, nil
+    for _, ep in ipairs(queue) do
+        if ep.index == pos then current = ep end
+        if ep.season and not seen[ep.season] then
+            seen[ep.season] = true
+            seasons[#seasons+1] = ep.season
+        end
+    end
+    local function series(season)
+        return function()
+            local rows = {}
+            for i, ep in ipairs(prop("user-data/anime-queue", {})) do
+                if not season or ep.season == season then
+                    local index = ep.index
+                    rows[#rows+1] = {
+                        title = "Серия " .. tostring(ep.number or i),
+                        hint = ep.hint,
+                        active = index == pos,
+                        action = function()
+                            if index == pos then return end
+                            if kodik then mp.commandv("script-message-to","kodik","episode",tostring(index))
+                            else mp.commandv("playlist-play-index", tostring(index)) end
+                        end,
+                    }
+                end
+            end
+            return {title = season and ("Сезон " .. season) or "Серии", items = rows}
+        end
+    end
+    if current and current.season then
+        local row = {title="Сезон", hint=tostring(current.season), icon="movie"}
+        if #seasons > 1 then
+            row.submenu = function()
+                local rows = {}
+                for _, n in ipairs(seasons) do
+                    rows[#rows+1] = {title="Сезон " .. n, active=n==current.season, submenu=series(n)}
+                end
+                return {title="Сезон", items=rows}
+            end
+        else row.muted = true end
+        items[#items+1] = row
+    end
+    if current and #queue == 1 and current.number then
+        items[#items+1] = {title="Серия", icon="queue_music", hint=tostring(current.number), muted=true}
+    elseif current and #queue > 1 then
+        local count, at = 0, 0
+        for _, ep in ipairs(queue) do
+            if ep.season == current.season then
+                count = count + 1
+                if ep.index == pos then at = count end
+            end
+        end
+        local hint = current.number and ("Серия " .. current.number) or (at .. "/" .. count)
+        items[#items+1] = {title="Серии", icon="queue_music", hint=hint,
+            submenu=series(current.season)}
+    end
+    local versions = prop("user-data/animelib-versions", {})
+    if #versions > 1 then
+        local row = {title="Версия серии", icon="movie", submenu=episode_versions}
+        for _, v in ipairs(versions) do if v.active then row.hint = v.title end end
+        items[#items+1] = row
+    end
+    if c.quality.kind then
+        items[#items+1] = {title=T.quality, icon="high_quality", hint=quality_title(c.quality), submenu=qualities}
+    end
+    items[#items+1] = {title=T.subtitles, icon="subtitles", hint=c.current.sub or T.off_hint,
+        submenu=tracks("sub", T.subtitles, "sid")}
+    if current and #queue > 1 then
+        items[#items+1] = {title="Автопереход", icon="skip_next",
+            hint=prop("user-data/anime-autoplay", true) and "Вкл" or "Выкл",
+            action=function()
+                mp.commandv("script-message-to", kodik and "kodik" or "animelib", "toggle-autoplay")
+                return "keep"
+            end}
+    end
+    require("watch").items(items)
+    return {title="Аниме", items=items}
+end
+
 local function volumes()
     local current = prop("volume", 100)
     local max = prop("volume-max", 100)
@@ -733,6 +847,9 @@ local CATALOG = {
     {id = "load_subs", group = "Открыть", title = T.load_subs, tile = "Субтитры из файла", icon = "file_open",
      cond = is_playing, make = function () return {submenu = browser(start_dir(), "sub")} end},
     -- what is playing
+    {id = "anime", group = "Сейчас играет", title = "Аниме", icon = "movie",
+     cond = function () return anime_source() ~= nil end,
+     make = function () return {hint=anime_source(), submenu=anime_menu} end},
     {id = "playlist", group = "Сейчас играет", title = T.playlist, icon = "queue_music", key = "Alt+P",
      cond = function (c) return c.pl_count > 1 end,
      make = function (c) return {hint = prop("playlist-pos-1", 0) .. "/" .. c.pl_count, submenu = playlist} end},
@@ -1057,6 +1174,18 @@ function M.init(renderer, skin_hooks)
     binding("aspect", "aspect", aspects)
     binding("loop", "loop", loops)
     binding("quality", "quality", qualities)
+    binding("animelib-versions", "animelib-versions", episode_versions)
+    binding("anime", "anime", anime_menu)
+    binding("kodik-choice", "kodik-choice", function()
+        local choice = prop("user-data/kodik-choice", {})
+        return version_list(choice.list or {}, choice.index, "Серия " .. tostring(choice.number) .. " · выбери перевод")
+    end)
+    mp.observe_property("user-data/anime-queue", "native", function()
+        if menu.is_open() then menu.refresh() end
+    end)
+    mp.observe_property("user-data/anime-autoplay", "native", function()
+        if menu.is_open() then menu.refresh() end
+    end)
     if hooks.skin_current then binding("skins", "skins", skins_menu) end
     -- clips, screenshot to the clipboard, undo of jumps, chapter skip (extras.lua)
     require("extras").init()
