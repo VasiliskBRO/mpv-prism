@@ -23,7 +23,7 @@ local DEFAULTS = {
     shot = true,
     undo = true,
     skip = "ask", skip_words = SKIP_WORDS,
-    autoplaylist = true,
+    autoplaylist = true, next_card = true, cinema = 0, intensity = 60,
     discord = true, discord_title = true,
     opacity = 0, opacity_mode = "always",
 }
@@ -42,6 +42,8 @@ local function load()
         if type(data[k]) == type(v) then settings[k] = data[k] end
     end
     if settings.skip ~= "ask" and settings.skip ~= "auto" and settings.skip ~= "off" then settings.skip = "ask" end
+    if settings.cinema < 0 or settings.cinema > 3 or settings.cinema % 1 ~= 0 then settings.cinema = 0 end
+    settings.intensity = math.max(1, math.min(100, settings.intensity))
     if settings.opacity_mode ~= "always" and settings.opacity_mode ~= "ontop" and settings.opacity_mode ~= "hover" then
         settings.opacity_mode = "always"
     end
@@ -840,6 +842,7 @@ local function skip_target(list, ch)
 end
 
 local function do_skip(t, ch)
+    if t.next_file and require("watch").blocked() then return end
     if t.next_file then return mp.commandv("playlist-next") end
     if t.target then return mp.commandv("seek", t.target, "absolute") end
     if mp.get_property_number("chapter") == ch then mp.commandv("add", "chapter", "1") end
@@ -858,6 +861,7 @@ mp.observe_property("chapter", "number", function (_, ch)
     if pos - entry.time > 1.5 or mp.get_time() - jumps.seek_time < 1 then return end
     local t = skip_target(list, ch)
     if not t then return end
+    if t.next_file and require("watch").blocked() then return end
     if M.get().skip == "auto" then
         do_skip(t, ch)
         if not t.next_file then show(t.short .. " — пропущено · Ctrl+Z вернуть", 3, nil, "fast_forward") end
@@ -902,6 +906,7 @@ function M.menu()
         local s = M.get()
         local items = {}
         local function add(entry) items[#items + 1] = entry end
+        require("watch").items(items)
         add({title = "КЛИПЫ — C начало, Shift+C сохранить, Alt+C последние", header = true})
         add(toggle("Нарезка клипов", "content_cut", "clips"))
         add({title = "Как резать", icon = "tune", hint = s.clip_exact and "точно, с пережатием" or "быстро, без пережатия",
@@ -984,6 +989,7 @@ function M.short()
 end
 
 function M.init()
+    require("watch").init(M, ask, show, skip_show, skip_hide)
     apply_autoplaylist()
     require("opacity").init()
     -- the bar was shown / hidden / rebuilt or the pet moved: the skip button follows

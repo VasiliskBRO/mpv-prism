@@ -2465,7 +2465,7 @@ layouts["default"] = function ()
     local subtitle_track = state.sub_track_count > 0
     local playlist_button = user_opts.playlist_button and (not user_opts.hide_empty_playlist_button or state.playlist_count > 1)
     local time_codes_width = get_time_codes_width()
-    local playlist_nav = user_opts.track_nextprev_buttons and state.playlist_count > 1
+    local playlist_nav = user_opts.track_nextprev_buttons and (state.kodik_count or state.playlist_count) > 1
     local nav_offset = user_opts.jump_buttons and 120 or 60 -- distance of prev/next from the center
     local center_half = (playlist_nav and nav_offset or (user_opts.jump_buttons and 60 or 0)) + 15
 
@@ -2801,7 +2801,7 @@ local function skin_item_allowed(id)
     if id == "title" then return user_opts.show_title end
     if id == "chapter_title" then return user_opts.show_chapter_title and (state.chapter or -1) >= 0 end
     if id == "time_codes" then return (state.duration or 0) > 0 end
-    if id == "playlist_prev" or id == "playlist_next" then return state.playlist_count > 1 end
+    if id == "playlist_prev" or id == "playlist_next" then return (state.kodik_count or state.playlist_count) > 1 end
     if id == "chapter_prev" or id == "chapter_next" then return #state.chapter_list > 0 end
     if id == "audio_track" then return state.audio_track_count > 0 end
     if id == "close" or id == "maximize" or id == "minimize" then
@@ -3334,7 +3334,7 @@ layouts["modern-image"] = function ()
     local refX = osc_w / 2
     local refY = posY
 
-    local track_nextprev_buttons = state.playlist_count > 1
+    local track_nextprev_buttons = (state.kodik_count or state.playlist_count) > 1
     local fullscreen_button = user_opts.fullscreen_button
     local info_button = user_opts.info_button
     local ontop_button = user_opts.ontop_button and not (window_controls_enabled() and user_opts.ontop_in_topbar and state.ontop)
@@ -3521,9 +3521,11 @@ local function osc_init()
     element_names = {}
 
     -- some often needed stuff
-    local pl_count = state.playlist_count
+    local kodik_pos = mp.get_property_number("user-data/kodik-position")
+    state.kodik_count = kodik_pos and #(mp.get_property_native("user-data/anime-queue") or {})
+    local pl_count = state.kodik_count or state.playlist_count
     local have_pl = pl_count > 1
-    local pl_pos = state.playlist_pos_1
+    local pl_pos = kodik_pos and (kodik_pos + 1) or state.playlist_pos_1
     local have_ch = #state.chapter_list > 0
     local loop = mp.get_property("loop-playlist", "no")
 
@@ -3672,6 +3674,16 @@ local function osc_init()
     ne.content = icons.forward
     ne.enabled = have_ch -- disables button when no chapters available.
     bind_buttons("chapter_next", true)
+    if kodik_pos then
+        for name, offset in pairs({playlist_prev=-1,playlist_next=1}) do
+            local button = elements[name]
+            button.eventresponder.mbtn_left_down = nil
+            button.eventresponder.mbtn_left_up = function()
+                mp.commandv("script-message-to","kodik","episode",tostring(kodik_pos+offset))
+            end
+            button.eventresponder.mbtn_right_up = function() mp.commandv("script-binding","hybrid/anime") end
+        end
+    end
 
     --playlist
     ne = new_element("playlist", "button")
@@ -5196,6 +5208,7 @@ mp.observe_property("seeking", "native", function(_, seeking)
     if user_opts.osc_on_seek then
         reset_timeout()
     end
+mp.observe_property("user-data/kodik-position", "native", request_init)
 end)
 observe_cached("fullscreen", function ()
     state.marginsREQ = true

@@ -268,7 +268,9 @@ local files_choice = nil   -- quality chosen in the menu (number), also for the 
 local function file_variants()
     local opts = mp.get_property_native("options/script-opts") or {}
     local list = {}
-    for q in (opts["stream-quality-variants"] or ""):gmatch("%d+") do list[#list + 1] = tonumber(q) end
+    local versions = mp.get_property("user-data/animelib-qualities", "")
+    if versions == "" then versions = opts["stream-quality-variants"] or "" end
+    for q in versions:gmatch("%d+") do list[#list + 1] = tonumber(q) end
     table.sort(list, function (a, b) return a > b end)
     return list
 end

@@ -50,7 +50,7 @@ M.TEMPLATES = {
      def = {name = "Пульт", look = {}, blocks = {
         {type = "tiles", items = {item("open_file"), item("open_url"), item("history"), item("screenshot")}},
         {type = "header", title = "СЕЙЧАС ИГРАЕТ"},
-        item("playlist"), item("chapters"), item("subtitles"), item("audio"), item("video"), item("quality"),
+        item("anime"), item("playlist"), item("chapters"), item("subtitles"), item("audio"), item("video"), item("quality"),
         item("speed"),
         more_folder(),
         {type = "separator"},
@@ -61,14 +61,14 @@ M.TEMPLATES = {
      def = {name = "Простой список", look = {}, blocks = {
         item("open_file"), item("open_url"), item("history"),
         {type = "separator"},
-        item("playlist"), item("chapters"), item("subtitles"), item("audio"), item("video"), item("quality"),
+        item("anime"), item("playlist"), item("chapters"), item("subtitles"), item("audio"), item("video"), item("quality"),
         item("speed"),
         {type = "separator"},
         more_folder(), item("skins"), item("editor"), item("quit"),
     }}},
     {id = "ring", name = "Круг", about = "кольцо у курсора",
      def = {name = "Круг", look = {shape = "ring"}, blocks = {
-        item("open_file"), item("open_url"), item("subtitles"), item("speed"),
+        item("anime"), item("open_file"), item("open_url"), item("subtitles"), item("speed"),
         item("audio"), item("screenshot"), item("history"),
         {type = "folder", title = "Ещё", icon = "more_horiz", blocks = {
             item("playlist"), item("chapters"), item("video"), item("quality"),
